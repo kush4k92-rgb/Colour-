@@ -3,7 +3,9 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -108,6 +111,8 @@ fun AiProvidersScreen(
     onToggleFreeOnly: (Boolean) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onToggleHandsFree: (Boolean) -> Unit,
+    onSelectVoiceEngineMode: (com.example.data.model.VoiceEngineMode) -> Unit,
+    onSelectVoicePersona: (String) -> Unit,
     onToggleBubble: () -> Unit,
     onAddProvider: () -> Unit,
     onEditProvider: (ProviderConfigEntity) -> Unit,
@@ -119,6 +124,7 @@ fun AiProvidersScreen(
     BackHandler(onBack = onBack)
 
     var routerMenuExpanded by remember { mutableStateOf(false) }
+    var voiceEngineExpanded by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ProviderConfigEntity?>(null) }
 
     // Local reorderable list mirrored with DB
@@ -431,6 +437,104 @@ fun AiProvidersScreen(
                                     checkedTrackColor = VesperCyan,
                                 ),
                             )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = GlassStroke.copy(alpha = 0.55f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        ExposedDropdownMenuBox(
+                            expanded = voiceEngineExpanded,
+                            onExpandedChange = { voiceEngineExpanded = it },
+                        ) {
+                            OutlinedTextField(
+                                value = preferences.voiceEngineMode.label,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Voice Engine (STT / TTS / Live WS)") },
+                                supportingText = {
+                                    Text(
+                                        preferences.voiceEngineMode.description,
+                                        color = TextMuted,
+                                    )
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = voiceEngineExpanded)
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = GlassSurfaceElevated,
+                                    unfocusedContainerColor = GlassSurfaceElevated,
+                                    focusedBorderColor = VesperCyan,
+                                    unfocusedBorderColor = GlassStroke,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    .testTag("voice_engine_dropdown"),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = voiceEngineExpanded,
+                                onDismissRequest = { voiceEngineExpanded = false },
+                                containerColor = GlassSurfaceElevated,
+                            ) {
+                                com.example.data.model.VoiceEngineMode.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(mode.label, color = TextPrimary)
+                                                Text(
+                                                    mode.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = TextMuted,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            onSelectVoiceEngineMode(mode)
+                                            voiceEngineExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Voice Persona",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            com.example.data.model.VoicePersonas.options.forEach { persona ->
+                                val selected = preferences.voicePersona == persona
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) VesperCyanDim else GlassSurfaceElevated)
+                                        .border(
+                                            1.dp,
+                                            if (selected) VesperCyan else GlassStroke,
+                                            RoundedCornerShape(50),
+                                        )
+                                        .clickable { onSelectVoicePersona(persona) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = persona,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) VesperCyan else TextSecondary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

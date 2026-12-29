@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 val status by vm.assistantStatus.collectAsStateWithLifecycle()
                 val amplitude by vm.voiceManager.amplitude.collectAsStateWithLifecycle()
                 val partialTranscript by vm.voiceManager.partialTranscript.collectAsStateWithLifecycle()
+                val activeVoiceBackend by vm.activeVoiceBackend.collectAsStateWithLifecycle()
                 val activeModelLabel by vm.activeModelLabel.collectAsStateWithLifecycle()
                 val activeModelIsLive by vm.activeModelIsLive.collectAsStateWithLifecycle()
                 val isBubbleRunning by vm.isBubbleRunning.collectAsStateWithLifecycle()
@@ -166,6 +167,7 @@ class MainActivity : ComponentActivity() {
                                 status = status,
                                 amplitude = amplitude,
                                 partialTranscript = partialTranscript,
+                                activeVoiceBackend = activeVoiceBackend,
                                 routerMode = preferences.routerMode,
                                 activeModelLabel = activeModelLabel,
                                 activeModelIsLive = activeModelIsLive,
@@ -203,6 +205,8 @@ class MainActivity : ComponentActivity() {
                                 onToggleFreeOnly = vm::setFreeModelsOnly,
                                 onToggleAutoSpeak = vm::setVoiceAutoSpeak,
                                 onToggleHandsFree = vm::setHandsFreeLoop,
+                                onSelectVoiceEngineMode = vm::setVoiceEngineMode,
+                                onSelectVoicePersona = vm::setVoicePersona,
                                 onToggleBubble = handleToggleBubble,
                                 onAddProvider = { vm.openAddProviderSheet(null) },
                                 onEditProvider = { vm.openAddProviderSheet(it) },

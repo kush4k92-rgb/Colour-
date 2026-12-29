@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.RouterMode
+import com.example.data.model.VoiceEngineMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -21,6 +22,8 @@ data class VesperPreferences(
     val voiceAutoSpeak: Boolean = true,
     val handsFreeLoop: Boolean = false,
     val hinglishHintEnabled: Boolean = true,
+    val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.AUTO,
+    val voicePersona: String = "Aoede",
 )
 
 class PreferencesRepository(context: Context) {
@@ -30,6 +33,8 @@ class PreferencesRepository(context: Context) {
     val preferences: Flow<VesperPreferences> = dataStore.data.map { prefs ->
         val modeName = prefs[KEY_ROUTER_MODE] ?: RouterMode.FAST.name
         val mode = runCatching { RouterMode.valueOf(modeName) }.getOrDefault(RouterMode.FAST)
+        val voiceModeName = prefs[KEY_VOICE_ENGINE_MODE] ?: VoiceEngineMode.AUTO.name
+        val voiceMode = runCatching { VoiceEngineMode.valueOf(voiceModeName) }.getOrDefault(VoiceEngineMode.AUTO)
         VesperPreferences(
             routerMode = mode,
             freeModelsOnly = prefs[KEY_FREE_ONLY] ?: false,
@@ -38,6 +43,8 @@ class PreferencesRepository(context: Context) {
             voiceAutoSpeak = prefs[KEY_VOICE_AUTO_SPEAK] ?: true,
             handsFreeLoop = prefs[KEY_HANDS_FREE_LOOP] ?: false,
             hinglishHintEnabled = prefs[KEY_HINGLISH_HINT] ?: true,
+            voiceEngineMode = voiceMode,
+            voicePersona = prefs[KEY_VOICE_PERSONA] ?: "Aoede",
         )
     }
 
@@ -67,6 +74,14 @@ class PreferencesRepository(context: Context) {
         dataStore.edit { it[KEY_HANDS_FREE_LOOP] = enabled }
     }
 
+    suspend fun setVoiceEngineMode(mode: VoiceEngineMode) {
+        dataStore.edit { it[KEY_VOICE_ENGINE_MODE] = mode.name }
+    }
+
+    suspend fun setVoicePersona(persona: String) {
+        dataStore.edit { it[KEY_VOICE_PERSONA] = persona }
+    }
+
     companion object {
         private val KEY_ROUTER_MODE = stringPreferencesKey("router_mode")
         private val KEY_FREE_ONLY = booleanPreferencesKey("free_models_only")
@@ -75,5 +90,7 @@ class PreferencesRepository(context: Context) {
         private val KEY_VOICE_AUTO_SPEAK = booleanPreferencesKey("voice_auto_speak")
         private val KEY_HANDS_FREE_LOOP = booleanPreferencesKey("hands_free_loop")
         private val KEY_HINGLISH_HINT = booleanPreferencesKey("hinglish_hint")
+        private val KEY_VOICE_ENGINE_MODE = stringPreferencesKey("voice_engine_mode")
+        private val KEY_VOICE_PERSONA = stringPreferencesKey("voice_persona")
     }
 }

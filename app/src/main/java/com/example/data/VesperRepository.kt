@@ -364,6 +364,68 @@ class VesperRepository(
     suspend fun setFreeModelsOnly(enabled: Boolean) = preferencesRepo.setFreeModelsOnly(enabled)
     suspend fun setVoiceAutoSpeak(enabled: Boolean) = preferencesRepo.setVoiceAutoSpeak(enabled)
     suspend fun setHandsFreeLoop(enabled: Boolean) = preferencesRepo.setHandsFreeLoop(enabled)
+    suspend fun setVoiceEngineMode(mode: com.example.data.model.VoiceEngineMode) = preferencesRepo.setVoiceEngineMode(mode)
+    suspend fun setVoicePersona(persona: String) = preferencesRepo.setVoicePersona(persona)
+
+    suspend fun resolveVoiceContext(): com.example.voice.VoiceManager.VoiceProviderContext {
+        val prefs = preferencesRepo.preferences.first()
+        val enabled = dao.getProviders().filter { it.isEnabled }.sortedBy { it.priority }
+
+        val activeProv = enabled.firstOrNull { it.id == prefs.activeProviderId } ?: enabled.firstOrNull()
+        val activeModel = prefs.activeModelId ?: activeProv?.activeModelId
+
+        fun hasKey(p: ProviderConfigEntity?): Boolean {
+            if (p == null) return false
+            if (!p.requiresApiKey) return true
+            return !keyStore.getKey(p.id).isNullOrBlank()
+        }
+
+        // Live realtime provider (Gemini Live or OpenAI Realtime)
+        val liveProv = enabled.firstOrNull { p ->
+            val v = p.vendorKey.lowercase()
+            (v == "gemini" || v == "openai" || p.protocol == ApiProtocol.GEMINI_NATIVE.id) &&
+                p.id == activeProv?.id &&
+                hasKey(p)
+        }
+
+        // STT-capable: Groq Whisper > OpenAI Whisper > Gemini Audio > custom OpenAI-compatible with key
+        val sttProv = listOfNotNull(
+            activeProv?.takeIf {
+                (it.vendorKey.equals("groq", true) ||
+                    it.vendorKey.equals("openai", true) ||
+                    it.vendorKey.equals("gemini", true) ||
+                    it.protocol == ApiProtocol.GEMINI_NATIVE.id) && hasKey(it)
+            },
+            enabled.firstOrNull { it.vendorKey.equals("groq", true) && hasKey(it) },
+            enabled.firstOrNull { it.vendorKey.equals("gemini", true) && hasKey(it) },
+            enabled.firstOrNull { it.vendorKey.equals("openai", true) && hasKey(it) },
+            enabled.firstOrNull { it.protocol == ApiProtocol.GEMINI_NATIVE.id && hasKey(it) },
+        ).firstOrNull()
+
+        // TTS-capable: Active OpenAI/Gemini > OpenAI TTS > Gemini TTS
+        val ttsProv = listOfNotNull(
+            activeProv?.takeIf {
+                (it.vendorKey.equals("openai", true) ||
+                    it.vendorKey.equals("gemini", true) ||
+                    it.protocol == ApiProtocol.GEMINI_NATIVE.id) && hasKey(it)
+            },
+            enabled.firstOrNull { it.vendorKey.equals("gemini", true) && hasKey(it) },
+            enabled.firstOrNull { it.vendorKey.equals("openai", true) && hasKey(it) },
+            enabled.firstOrNull { it.protocol == ApiProtocol.GEMINI_NATIVE.id && hasKey(it) },
+        ).firstOrNull()
+
+        return com.example.voice.VoiceManager.VoiceProviderContext(
+            mode = prefs.voiceEngineMode,
+            persona = prefs.voicePersona,
+            activeModelId = activeModel,
+            sttProvider = sttProv,
+            sttApiKey = sttProv?.let { keyStore.getKey(it.id) },
+            ttsProvider = ttsProv,
+            ttsApiKey = ttsProv?.let { keyStore.getKey(it.id) },
+            liveProvider = liveProv,
+            liveApiKey = liveProv?.let { keyStore.getKey(it.id) },
+        )
+    }
 
     private fun generateTitle(firstMessage: String): String {
         val cleaned = firstMessage

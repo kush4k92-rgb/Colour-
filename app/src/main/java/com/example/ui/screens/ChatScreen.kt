@@ -105,6 +105,7 @@ fun ChatScreen(
     status: AssistantStatus,
     amplitude: Float,
     partialTranscript: String,
+    activeVoiceBackend: String,
     routerMode: RouterMode,
     activeModelLabel: String,
     activeModelIsLive: Boolean,
@@ -228,8 +229,17 @@ fun ChatScreen(
                         Spacer(modifier = Modifier.height(18.dp))
                         StatusPill(status = status)
 
+                        if (status != AssistantStatus.READY) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = activeVoiceBackend,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                            )
+                        }
+
                         if (partialTranscript.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = "\"$partialTranscript\"",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -307,8 +317,8 @@ fun ChatScreen(
                                     text = when {
                                         partialTranscript.isNotBlank() -> partialTranscript
                                         status == AssistantStatus.THINKING -> "Routing via ${routerMode.badge}…"
-                                        status == AssistantStatus.SPEAKING -> "Speaking reply…"
-                                        else -> "Listening in English / Hinglish…"
+                                        status == AssistantStatus.SPEAKING -> "Speaking via $activeVoiceBackend…"
+                                        else -> "Listening via $activeVoiceBackend…"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextPrimary,

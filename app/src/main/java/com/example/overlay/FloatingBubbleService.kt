@@ -401,19 +401,42 @@ class FloatingBubbleService : Service() {
     private fun triggerBubbleVoice() {
         if (voiceManager.isListening.value) {
             voiceManager.stopListening()
+            return
+        }
+        if (voiceManager.isSpeaking.value || voiceManager.isTranscribing.value) {
+            voiceManager.cancelListening()
+            voiceManager.stopSpeaking()
             SessionBridge.setStatus(AssistantStatus.READY)
             return
         }
-        SessionBridge.setStatus(AssistantStatus.LISTENING)
-        voiceManager.startListening(
-            onResult = { transcript ->
-                sendOverlayMessage(transcript, isVoice = true)
-            },
-            onError = { msg ->
-                SessionBridge.setStatus(AssistantStatus.READY)
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            },
-        )
+        serviceScope.launch {
+            val voiceCtx = app.repository.resolveVoiceContext()
+            SessionBridge.setStatus(AssistantStatus.LISTENING)
+            voiceManager.startListeningTurn(
+                voiceContext = voiceCtx,
+                onTranscriptReady = { transcript ->
+                    sendOverlayMessage(transcript, isVoice = true)
+                },
+                onLiveTurnComplete = { userText, assistantText, providerName, modelId ->
+                    serviceScope.launch {
+                        val sid = SessionBridge.activeSessionId.value
+                            ?: app.repository.createSession().also { SessionBridge.setActiveSessionId(it.id) }.id
+                        if (!userText.isNullOrBlank()) {
+                            app.repository.addMessage(sid, "user", userText, isVoice = true)
+                        }
+                        if (assistantText.isNotBlank()) {
+                            app.repository.addMessage(sid, "assistant", assistantText, modelId, providerName, isVoice = true)
+                        }
+                        SessionBridge.setRecentMessages(app.repository.getMessages(sid))
+                        SessionBridge.setStatus(AssistantStatus.READY)
+                    }
+                },
+                onError = { msg ->
+                    SessionBridge.setStatus(AssistantStatus.READY)
+                    Toast.makeText(this@FloatingBubbleService, msg, Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
 
     private fun sendOverlayMessage(text: String, isVoice: Boolean) {
@@ -430,10 +453,14 @@ class FloatingBubbleService : Service() {
                 val reply = res.getOrThrow().reply
                 val prefs = app.repository.preferences.first()
                 if (isVoice && prefs.voiceAutoSpeak) {
+                    val voiceCtx = app.repository.resolveVoiceContext()
                     SessionBridge.setStatus(AssistantStatus.SPEAKING)
-                    voiceManager.speak(reply) {
-                        SessionBridge.setStatus(AssistantStatus.READY)
-                    }
+                    voiceManager.speakWithProvider(
+                        text = reply,
+                        voiceContext = voiceCtx,
+                        onError = { err -> Toast.makeText(this@FloatingBubbleService, err, Toast.LENGTH_SHORT).show() },
+                        onFinished = { SessionBridge.setStatus(AssistantStatus.READY) },
+                    )
                 } else {
                     SessionBridge.setStatus(AssistantStatus.READY)
                 }

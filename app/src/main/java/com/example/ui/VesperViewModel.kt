@@ -17,6 +17,7 @@ import com.example.data.model.AssistantStatus
 import com.example.data.model.AttachmentItem
 import com.example.data.model.ModelInfo
 import com.example.data.model.RouterMode
+import com.example.data.model.VoiceEngineMode
 import com.example.overlay.SessionBridge
 import com.example.voice.VoiceManager
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,10 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
     private val _showLiveVoiceOverlay = MutableStateFlow(false)
     val showLiveVoiceOverlay: StateFlow<Boolean> = _showLiveVoiceOverlay.asStateFlow()
 
+    private var isInVoiceSession = false
+
     val isBubbleRunning: StateFlow<Boolean> = SessionBridge.isBubbleRunning
+    val activeVoiceBackend: StateFlow<String> = voiceManager.activeVoiceBackend
 
     val sessions: StateFlow<List<ChatSessionEntity>> = repository.sessions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -129,6 +133,14 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
             voiceManager.isListening.collect { listening ->
                 if (listening) _assistantStatus.value = AssistantStatus.LISTENING
                 else if (_assistantStatus.value == AssistantStatus.LISTENING) {
+                    _assistantStatus.value = AssistantStatus.READY
+                }
+            }
+        }
+        viewModelScope.launch {
+            voiceManager.isTranscribing.collect { transcribing ->
+                if (transcribing) _assistantStatus.value = AssistantStatus.THINKING
+                else if (_assistantStatus.value == AssistantStatus.THINKING && !voiceManager.isSpeaking.value) {
                     _assistantStatus.value = AssistantStatus.READY
                 }
             }
@@ -237,6 +249,20 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
     fun setHandsFreeLoop(enabled: Boolean) {
         viewModelScope.launch {
             repository.setHandsFreeLoop(enabled)
+        }
+    }
+
+    fun setVoiceEngineMode(mode: VoiceEngineMode) {
+        viewModelScope.launch {
+            repository.setVoiceEngineMode(mode)
+            emitToast("Voice Engine: ${mode.label}")
+        }
+    }
+
+    fun setVoicePersona(persona: String) {
+        viewModelScope.launch {
+            repository.setVoicePersona(persona)
+            emitToast("Voice persona: $persona")
         }
     }
 
@@ -391,13 +417,19 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
                     emitToast(res.fallbackNote)
                 }
                 if (isVoice && preferences.value.voiceAutoSpeak) {
+                    val voiceCtx = repository.resolveVoiceContext()
                     _assistantStatus.value = AssistantStatus.SPEAKING
-                    voiceManager.speak(res.reply) {
-                        _assistantStatus.value = AssistantStatus.READY
-                        if (preferences.value.handsFreeLoop && _showLiveVoiceOverlay.value) {
-                            startVoiceTurn()
-                        }
-                    }
+                    voiceManager.speakWithProvider(
+                        text = res.reply,
+                        voiceContext = voiceCtx,
+                        onError = { err -> emitToast(err) },
+                        onFinished = {
+                            _assistantStatus.value = AssistantStatus.READY
+                            if (preferences.value.handsFreeLoop && isInVoiceSession) {
+                                startVoiceTurn()
+                            }
+                        },
+                    )
                 } else {
                     _assistantStatus.value = AssistantStatus.READY
                 }
@@ -411,10 +443,16 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleVoiceMode() {
         if (voiceManager.isListening.value) {
             voiceManager.stopListening()
+            return
+        }
+        if (voiceManager.isTranscribing.value) {
+            isInVoiceSession = false
+            voiceManager.cancelListening()
             _assistantStatus.value = AssistantStatus.READY
             return
         }
         if (voiceManager.isSpeaking.value) {
+            isInVoiceSession = false
             voiceManager.stopSpeaking()
             _assistantStatus.value = AssistantStatus.READY
             return
@@ -428,20 +466,52 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
             openAddProviderSheet()
             return
         }
-        _assistantStatus.value = AssistantStatus.LISTENING
-        voiceManager.startListening(
-            onResult = { transcript ->
-                sendMessage(transcript, isVoice = true)
-            },
-            onError = { err ->
-                _assistantStatus.value = AssistantStatus.READY
-                emitToast(err)
-            },
-        )
+        isInVoiceSession = true
+        viewModelScope.launch {
+            val voiceCtx = repository.resolveVoiceContext()
+            _assistantStatus.value = AssistantStatus.LISTENING
+            voiceManager.startListeningTurn(
+                voiceContext = voiceCtx,
+                onTranscriptReady = { transcript ->
+                    sendMessage(transcript, isVoice = true)
+                },
+                onLiveTurnComplete = { userText, assistantText, providerName, modelId ->
+                    viewModelScope.launch {
+                        val sid = _activeSessionId.value ?: repository.createSession().also {
+                            _activeSessionId.value = it.id
+                            SessionBridge.setActiveSessionId(it.id)
+                        }.id
+                        if (!userText.isNullOrBlank()) {
+                            repository.addMessage(sid, "user", userText, isVoice = true)
+                        }
+                        if (assistantText.isNotBlank()) {
+                            repository.addMessage(
+                                sessionId = sid,
+                                role = "assistant",
+                                content = assistantText,
+                                modelUsed = modelId,
+                                providerName = providerName,
+                                isVoice = true,
+                            )
+                        }
+                        _assistantStatus.value = AssistantStatus.READY
+                        if (preferences.value.handsFreeLoop && isInVoiceSession) {
+                            startVoiceTurn()
+                        }
+                    }
+                },
+                onError = { err ->
+                    isInVoiceSession = false
+                    _assistantStatus.value = AssistantStatus.READY
+                    emitToast(err)
+                },
+            )
+        }
     }
 
     fun stopAllVoice() {
-        voiceManager.stopListening()
+        isInVoiceSession = false
+        voiceManager.cancelListening()
         voiceManager.stopSpeaking()
         _showLiveVoiceOverlay.value = false
         _assistantStatus.value = AssistantStatus.READY
@@ -451,9 +521,15 @@ class VesperViewModel(application: Application) : AndroidViewModel(application) 
         if (voiceManager.isSpeaking.value) {
             voiceManager.stopSpeaking()
         } else {
-            _assistantStatus.value = AssistantStatus.SPEAKING
-            voiceManager.speak(text) {
-                _assistantStatus.value = AssistantStatus.READY
+            viewModelScope.launch {
+                val voiceCtx = repository.resolveVoiceContext()
+                _assistantStatus.value = AssistantStatus.SPEAKING
+                voiceManager.speakWithProvider(
+                    text = text,
+                    voiceContext = voiceCtx,
+                    onError = { err -> emitToast(err) },
+                    onFinished = { _assistantStatus.value = AssistantStatus.READY },
+                )
             }
         }
     }
