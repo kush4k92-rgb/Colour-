@@ -1,0 +1,6 @@
+{
+  "name": "Vesper",
+  "description": "Real-time voice and multi-provider AI assistant with encrypted Keystore API keys and a floating assistant bubble.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
